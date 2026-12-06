@@ -1,0 +1,38 @@
+name: Build APK
+on:
+  workflow_dispatch:
+  push:
+    paths: ["update.zip"]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply update.zip if present
+        run: |
+          if [ -f update.zip ]; then
+            unzip -q -o update.zip && rm update.zip
+            git config user.name "music2tabs-bot"
+            git config user.email "bot@users.noreply.github.com"
+            git add -A
+            git commit -m "Apply update.zip" || true
+            git push
+          fi
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - run: npm install
+      - name: Copy Basic Pitch model into the app
+        run: |
+          mkdir -p public && cp -r node_modules/@spotify/basic-pitch/model public/model
+          test -f public/model/model.json
+      - run: npm run build
+      - run: npx cap add android && npx cap sync android
+      - run: cd android && chmod +x gradlew && ./gradlew assembleDebug
+      - run: test -f android/app/build/outputs/apk/debug/app-debug.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: music2tabs-apk, path: android/app/build/outputs/apk/debug/app-debug.apk }
+        
