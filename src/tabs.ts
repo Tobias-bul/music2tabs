@@ -1,5 +1,5 @@
 export type Note = { start: number; end: number; pitch: number; confidence: number; uncertain: boolean; string?: number | null; fret?: number | null };
-export const TUNINGS: Record<string, number[]> = { standard: [40, 45, 50, 55, 59, 64], dropd: [38, 45, 50, 55, 59, 64], dadgad: [38, 45, 50, 55, 57, 62] };
+export const TUNINGS: Record<string, number[]> = { standard: [40, 45, 50, 55, 59, 64], dropd: [38, 45, 50, 55, 59, 64], dadgad: [38, 45, 50, 55, 57, 62], ukulele: [67, 60, 64, 69], bass: [28, 33, 38, 43] };
 type Cand = [number, number][];
 const groupNotes = (notes: Note[], tol = 0.03) => {
   const g: Note[][] = [];
