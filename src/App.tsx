@@ -1,29 +1,37 @@
 import { useState } from "react";
-const API = (import.meta.env.VITE_API_URL as string) || "http://localhost:8000";
-type Note = { start: number; pitch: number; string: number | null; fret: number | null; uncertain: boolean };
-const STAGES: Record<string, string> = { queued: "Ve frontě", transcription: "Přepis not", tab_mapping: "Mapování na tabulaturu", done: "Hotovo" };
+import { transcribe } from "./transcribe";
+import { mapToTab, type Note } from "./tabs";
+import { toMidi } from "./midi";
+const NAMES = ["E", "A", "D", "G", "B", "e"];
 function render(notes: Note[]) {
-  const rows = Array.from({ length: 6 }, () => "");
-  for (const n of notes) { const t = n.fret === null ? "?" : String(n.fret) + (n.uncertain ? "~" : "");
-    for (let s = 0; s < 6; s++) rows[s] += (n.string === s ? t : "-").padEnd(4, "-"); }
-  return rows.reverse().join("\n"); // high e on top
+  const out: string[] = [];
+  for (let i = 0; i < notes.length; i += 12) {
+    const rows = NAMES.map(n => n + "|");
+    for (const n of notes.slice(i, i + 12)) { const t = n.fret == null ? "?" : String(n.fret) + (n.uncertain ? "~" : "");
+      for (let s = 0; s < 6; s++) rows[s] += (n.string === s ? t : "-").padEnd(4, "-"); }
+    out.push(rows.reverse().join("|\n") + "|");
+  }
+  return out.join("\n\n");
 }
 export default function App() {
-  const [stage, setStage] = useState(""); const [tab, setTab] = useState(""); const [jid, setJid] = useState(""); const [err, setErr] = useState("");
-  async function upload(f: File) {
-    setErr(""); setTab(""); const fd = new FormData(); fd.append("file", f);
-    const r = await fetch(`${API}/api/jobs`, { method: "POST", body: fd });
-    if (!r.ok) { setErr((await r.json()).detail ?? "Chyba"); return; }
-    const { id } = await r.json(); setJid(id);
-    for (;;) { const s = await (await fetch(`${API}/api/jobs/${id}`)).json(); setStage(STAGES[s.stage] ?? s.stage);
-      if (s.status === "error") { setErr(s.error); return; }
-      if (s.status === "done") break; await new Promise(r => setTimeout(r, 1500)); }
-    setTab(render((await (await fetch(`${API}/api/jobs/${id}/result`)).json()).notes));
+  const [stage, setStage] = useState(""); const [notes, setNotes] = useState<Note[]>([]); const [err, setErr] = useState("");
+  const [tuning, setTuning] = useState("standard"); const [capo, setCapo] = useState(0);
+  async function run(f: File) {
+    setErr(""); setNotes([]); setStage("Dekóduji a přepisuji (může trvat minuty)… 0 %");
+    try {
+      const raw = await transcribe(f, p => setStage(`Přepisuji… ${Math.round(p * 100)} %`));
+      setStage("Mapuji na tabulaturu…");
+      await new Promise(r => setTimeout(r, 30));
+      setNotes(mapToTab(raw, tuning, capo)); setStage(`Hotovo: ${raw.length} not`);
+    } catch (e) { setErr(String(e)); setStage(""); }
   }
+  const midi = notes.length ? URL.createObjectURL(new Blob([toMidi(notes)], { type: "audio/midi" })) : "";
   return <main style={{ fontFamily: "sans-serif", padding: 16, background: "#111", color: "#eee", minHeight: "100vh" }}>
     <h1>Music2Tabs</h1>
-    <input type="file" accept="audio/*" onChange={e => e.target.files?.[0] && upload(e.target.files[0])} />
+    <p>Ladění: <select value={tuning} onChange={e => setTuning(e.target.value)}><option value="standard">Standardní E</option><option value="dropd">Drop D</option><option value="dadgad">DADGAD</option></select>
+    {" "}Capo: <input type="number" min={0} max={12} value={capo} onChange={e => setCapo(+e.target.value)} style={{ width: 50 }} /></p>
+    <input type="file" accept="audio/*" onChange={e => e.target.files?.[0] && run(e.target.files[0])} />
     <p>{stage}</p>{err && <p style={{ color: "#f66" }}>{err}</p>}
-    {tab && <><pre style={{ overflowX: "auto" }}>{tab}</pre><a style={{ color: "#8cf" }} href={`${API}/api/jobs/${jid}/midi`}>Stáhnout MIDI</a></>}
+    {notes.length > 0 && <><p>~ = nejistá nota, ? = nehratelná</p><pre style={{ overflowX: "auto", fontSize: 13 }}>{render(notes)}</pre><a style={{ color: "#8cf" }} href={midi} download="music2tabs.mid">Stáhnout MIDI</a></>}
   </main>;
 }
